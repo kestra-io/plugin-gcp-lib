@@ -57,6 +57,13 @@ dependencies {
     // Version supplied by enforcedPlatform("io.kestra:platform"), mirroring how plugin-gcp declares
     // bare com.google.cloud:* coordinates; avoids exposing the whole libraries-bom transitively.
     api 'com.google.auth:google-auth-library-oauth2-http'
+
+    // Proxy transport: NetHttpTransport cannot send proxy credentials. Versions come from the platform.
+    implementation 'com.google.http-client:google-http-client-apache-v2'
+    implementation 'org.apache.httpcomponents:httpclient'
+
+    // Only loaded by GcpGrpcProxy; plugin-gcp and plugin-ee-gcp already ship grpc-api with their gRPC clients.
+    compileOnly 'io.grpc:grpc-api'
 }
 
 
@@ -99,6 +106,7 @@ dependencies {
     testImplementation "org.junit.jupiter:junit-jupiter-engine"
     testImplementation "org.hamcrest:hamcrest"
     testImplementation "org.hamcrest:hamcrest-library"
+    testImplementation 'io.grpc:grpc-api'
 }
 
 /**********************************************************************************************************************\

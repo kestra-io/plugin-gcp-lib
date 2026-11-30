@@ -35,6 +35,10 @@ Single-module library. Source packages under `io.kestra.plugin.gcp`:
 - `io.kestra.plugin.gcp.shared.CredentialService` — resolves `GoogleCredentials` from a
   `GcpInterface` (service account key, application default, workload identity federation, scopes,
   impersonation) and infers the effective project id via `resolveProjectId`.
+- `io.kestra.plugin.gcp.shared.GcpProxy` — resolves and validates the optional `proxy` property
+  (core `ProxyConfiguration`) and builds the proxied HTTP transport factory (Basic proxy auth, SOCKS
+  without credentials) used for the credential/token calls; `GcpGrpcProxy` builds the matching gRPC
+  `ProxyDetector`.
 - `io.kestra.plugin.gcp.shared.AbstractTask` — base `Task` implementing `GcpInterface`, exposing
   `credentials(RunContext)` to concrete GCP tasks.
 
