@@ -2,6 +2,7 @@ package io.kestra.plugin.gcp.shared;
 
 import java.util.List;
 
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.property.Property;
 
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -50,6 +51,20 @@ public interface GcpInterface {
     @Schema(title = "The GCP scopes to be used")
     @PluginProperty(group = "connection")
     Property<List<String>> getScopes();
+
+    @Schema(
+        title = "Proxy",
+        description = """
+            Optional proxy used for the calls to Google, including the token calls (OAuth2, Security Token Service and IAM Credentials), and for the API calls in the tasks that support it.
+            Set `address` and `port`. `type` can be omitted or set to `DIRECT`, in which case an `HTTP` proxy is used; `SOCKS` is also supported, without credentials.
+            `username` and `password` are sent with Basic authentication and only for an `HTTP` proxy. Use `{{ secret('PROXY_PASSWORD') }}` for the password.
+            An explicit proxy wins over the JVM proxy settings. The Google metadata server is never reached through the proxy.
+            Do not enable the `org.apache.http.headers` DEBUG logger in production: it prints the `Proxy-Authorization` header."""
+    )
+    @PluginProperty(group = "connection")
+    default ProxyConfiguration getProxy() {
+        return null;
+    }
 
     /**
      * Whether the project id may be inferred from Application Default Credentials that happen to
