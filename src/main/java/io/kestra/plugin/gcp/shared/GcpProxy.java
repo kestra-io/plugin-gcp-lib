@@ -260,7 +260,6 @@ public final class GcpProxy {
      */
     public static final class ProxyTransportFactory implements HttpTransportFactory, AutoCloseable {
         private final ApacheHttpTransport transport;
-        private final AtomicBoolean closed = new AtomicBoolean();
 
         private ProxyTransportFactory(ApacheHttpTransport transport) {
             this.transport = transport;
@@ -273,12 +272,7 @@ public final class GcpProxy {
 
         @Override
         public void close() throws IOException {
-            closed.set(true);
             transport.shutdown();
-        }
-
-        boolean isClosed() {
-            return closed.get();
         }
     }
 

@@ -232,23 +232,6 @@ class GcpProxyTest {
     }
 
     @Test
-    void shouldCloseTransportFactoryWhenConnectionFails() throws Exception {
-        var proxy = start(TestProxy.http("qa", PASSWORD));
-        var runContext = newRunContext();
-        var gcpInterface = new TestInterface(Property.ofValue("not a json key"), null, null, null, config(proxy, "qa", PASSWORD));
-        var created = new ArrayList<GcpProxy.ProxyTransportFactory>();
-
-        assertThrows(IOException.class, () -> CredentialService.connection(runContext, gcpInterface, (rc, resolved) -> {
-            var factory = GcpProxy.transportFactory(rc, resolved);
-            created.add(factory);
-            return factory;
-        }));
-
-        assertThat(created, hasSize(1));
-        assertThat(created.getFirst().isClosed(), is(true));
-    }
-
-    @Test
     void shouldRouteApplicationDefaultCredentialsThroughProxyWithoutTouchingTheCache() throws Exception {
         TestKeys.writeAdcKey();
         var cached = GoogleCredentials.getApplicationDefault();

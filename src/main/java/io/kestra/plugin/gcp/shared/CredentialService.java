@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BiFunction;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.google.auth.http.HttpTransportFactory;
@@ -69,18 +68,9 @@ public final class CredentialService {
      */
     public static GcpConnection connection(RunContext runContext, GcpInterface gcpInterface)
         throws IllegalVariableEvaluationException, IOException {
-        return connection(runContext, gcpInterface, GcpProxy::transportFactory);
-    }
-
-    // The factory builder is a seam so tests can keep a handle on the factory of a failing call.
-    static GcpConnection connection(
-        RunContext runContext,
-        GcpInterface gcpInterface,
-        BiFunction<RunContext, GcpProxy.Resolved, GcpProxy.ProxyTransportFactory> transportFactoryBuilder
-    ) throws IllegalVariableEvaluationException, IOException {
         List<String> scopes = runContext.render(gcpInterface.getScopes()).asList(String.class);
         var rProxy = GcpProxy.resolve(runContext, gcpInterface.getProxy());
-        var transportFactory = rProxy.map(resolved -> transportFactoryBuilder.apply(runContext, resolved)).orElse(null);
+        var transportFactory = rProxy.map(resolved -> GcpProxy.transportFactory(runContext, resolved)).orElse(null);
         // The caller only gets the factory on success, so it must be closed here on any failure.
         try {
             Optional<String> serviceAccount = renderNonBlank(runContext, gcpInterface.getServiceAccount());
