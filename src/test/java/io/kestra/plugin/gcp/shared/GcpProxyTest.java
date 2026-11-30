@@ -12,7 +12,12 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import com.google.api.client.http.GenericUrl;
+import com.google.api.client.http.javanet.NetHttpTransport;
+import com.google.auth.http.HttpTransportFactory;
+import com.google.auth.oauth2.ComputeEngineCredentials;
 import com.google.auth.oauth2.GoogleCredentials;
+import com.google.auth.oauth2.ImpersonatedCredentials;
+import com.google.auth.oauth2.ServiceAccountCredentials;
 
 import io.grpc.HttpConnectProxiedSocketAddress;
 import io.kestra.core.http.client.configurations.ProxyConfiguration;
@@ -62,14 +67,12 @@ class GcpProxyTest {
     private final List<LogEntry> logs = new CopyOnWriteArrayList<>();
 
     private final List<AutoCloseable> closeables = new ArrayList<>();
-    private final List<Runnable> cleanups = new ArrayList<>();
 
     @AfterEach
     void tearDown() throws Exception {
         for (var closeable : closeables) {
             closeable.close();
         }
-        cleanups.forEach(Runnable::run);
     }
 
     private record TestInterface(
@@ -529,5 +532,57 @@ class GcpProxyTest {
         assertThat(runContext.render(configuration.getAddress()).as(String.class).orElseThrow(), is("proxy.invalid"));
         assertThat(runContext.render(configuration.getPassword()).as(String.class).orElseThrow(), is(PASSWORD));
         assertThat(resolved.toString(), not(containsString(PASSWORD)));
+    }
+
+    @Test
+    void shouldRejectSocksForCoreHttpClientAndGrpc() {
+        var socks = new GcpProxy.Resolved(Proxy.Type.SOCKS, "127.0.0.1", 1080, null, null);
+
+        assertThat(assertThrows(IllegalArgumentException.class, socks::toProxyConfiguration).getMessage(), containsString("proxy.type"));
+        assertThat(assertThrows(IllegalArgumentException.class, () -> GcpGrpcProxy.detector(socks)).getMessage(), containsString("proxy.type"));
+    }
+
+    @Test
+    void shouldRebindImpersonatedSourceCredentialsOnACopy() throws Exception {
+        var runContext = newRunContext();
+        HttpTransportFactory factory = NetHttpTransport::new;
+        var source = ServiceAccountCredentials.fromStream(new java.io.ByteArrayInputStream(TestKeys.serviceAccountJson(TOKEN_URI).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var original = ImpersonatedCredentials.create(source, "target@my-project.iam.gserviceaccount.com", null, List.of("https://www.googleapis.com/auth/cloud-platform"), 3600);
+
+        var rebound = (ImpersonatedCredentials) CredentialService.withTransport(original, factory, runContext.logger());
+
+        assertThat(rebound == original, is(false));
+        assertThat(rebound.toBuilder().getHttpTransportFactory() == factory, is(true));
+        assertThat(rebound.getSourceCredentials() == source, is(false));
+        assertThat(original.getSourceCredentials() == source, is(true));
+        assertThat(original.toBuilder().getHttpTransportFactory() == factory, is(false));
+    }
+
+    @Test
+    void shouldKeepComputeEngineCredentialsWithoutWarning() throws Exception {
+        var runContext = newRunContext();
+        var credentials = ComputeEngineCredentials.create();
+
+        var result = CredentialService.withTransport(credentials, NetHttpTransport::new, runContext.logger());
+
+        assertThat(result == credentials, is(true));
+        assertThat(warnings(0), is(empty()));
+    }
+
+    @Test
+    void shouldKeepUnknownCredentialTypesWithOneWarning() throws Exception {
+        var runContext = newRunContext();
+        var credentials = new GoogleCredentials() {
+        };
+
+        var result = CredentialService.withTransport(credentials, NetHttpTransport::new, runContext.logger());
+
+        assertThat(result == credentials, is(true));
+        var deadline = System.currentTimeMillis() + 5_000;
+        while (System.currentTimeMillis() < deadline && logs.stream().noneMatch(entry -> entry.getMessage().contains("not applied"))) {
+            Thread.sleep(50);
+        }
+        Thread.sleep(300);
+        assertThat(logs.stream().filter(entry -> entry.getLevel() == Level.WARN && entry.getMessage().contains("not applied")).count(), is(1L));
     }
 }

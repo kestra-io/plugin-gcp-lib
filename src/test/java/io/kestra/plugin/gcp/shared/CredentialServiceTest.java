@@ -330,7 +330,7 @@ class CredentialServiceTest {
 
             IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
-                () -> CredentialService.impersonate(runContext, gcpInterface, sourceCredentials, List.of())
+                () -> CredentialService.impersonate(runContext, gcpInterface, sourceCredentials, List.of(), null)
             );
             assertThat(exception.getMessage(), is("impersonatedServiceAccount rendered to an empty value"));
         }

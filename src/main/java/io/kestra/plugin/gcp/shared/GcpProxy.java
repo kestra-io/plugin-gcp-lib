@@ -6,6 +6,7 @@ import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.Socket;
 import java.net.UnknownHostException;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -79,8 +80,13 @@ public final class GcpProxy {
         /**
          * The same proxy as a core {@link ProxyConfiguration} with rendered values, for call sites that
          * use Kestra's own {@code HttpClient}.
+         *
+         * @throws IllegalArgumentException for a SOCKS proxy, which that client would silently ignore
          */
         public ProxyConfiguration toProxyConfiguration() {
+            if (type == Proxy.Type.SOCKS) {
+                throw new IllegalArgumentException("SOCKS proxies are not supported for this call: use proxy.type HTTP (proxy.type).");
+            }
             var builder = ProxyConfiguration.builder()
                 .type(Property.ofValue(type))
                 .address(Property.ofValue(host))
@@ -197,7 +203,7 @@ public final class GcpProxy {
         if (host == null) {
             return false;
         }
-        var normalized = host.toLowerCase();
+        var normalized = host.toLowerCase(Locale.ROOT);
         if (normalized.startsWith("[") && normalized.endsWith("]")) {
             normalized = normalized.substring(1, normalized.length() - 1);
         }
@@ -209,7 +215,7 @@ public final class GcpProxy {
         if (gceMetadataHost == null || gceMetadataHost.isBlank()) {
             return false;
         }
-        var configured = gceMetadataHost.toLowerCase().strip();
+        var configured = gceMetadataHost.toLowerCase(Locale.ROOT).strip();
         var colon = configured.lastIndexOf(':');
         var configuredHost = colon > 0 && configured.indexOf(':') == colon ? configured.substring(0, colon) : configured;
         return normalized.equals(configured) || normalized.equals(configuredHost);

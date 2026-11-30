@@ -83,7 +83,7 @@ public final class CredentialService {
             sourceCredentials = sourceCredentials(runContext, serviceAccount, scopes, transportFactory);
         }
         Property<String> projectId = resolveProjectId(gcpInterface, serviceAccount.isPresent(), sourceCredentials);
-        GoogleCredentials credentials = impersonate(runContext, gcpInterface, sourceCredentials, scopes, transportFactory);
+        var credentials = impersonate(runContext, gcpInterface, sourceCredentials, scopes, transportFactory);
         return new GcpConnection(credentials, projectId, transportFactory, proxy.orElse(null));
     }
 
@@ -231,11 +231,6 @@ public final class CredentialService {
      * Wraps the source credentials with impersonation when {@code impersonatedServiceAccount} is set,
      * reusing the already-rendered {@code scopes}; returns them unchanged otherwise.
      */
-    static GoogleCredentials impersonate(RunContext runContext, GcpInterface gcpInterface, GoogleCredentials sourceCredentials, List<String> scopes)
-        throws IllegalVariableEvaluationException {
-        return impersonate(runContext, gcpInterface, sourceCredentials, scopes, null);
-    }
-
     static GoogleCredentials impersonate(
         RunContext runContext,
         GcpInterface gcpInterface,
