@@ -1,11 +1,13 @@
 package io.kestra.plugin.gcp.shared;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.SocketAddress;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -546,7 +548,7 @@ class GcpProxyTest {
     void shouldRebindImpersonatedSourceCredentialsOnACopy() throws Exception {
         var runContext = newRunContext();
         HttpTransportFactory factory = NetHttpTransport::new;
-        var source = ServiceAccountCredentials.fromStream(new java.io.ByteArrayInputStream(TestKeys.serviceAccountJson(TOKEN_URI).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var source = ServiceAccountCredentials.fromStream(new ByteArrayInputStream(TestKeys.serviceAccountJson(TOKEN_URI).getBytes(StandardCharsets.UTF_8)));
         var original = ImpersonatedCredentials.create(source, "target@my-project.iam.gserviceaccount.com", null, List.of("https://www.googleapis.com/auth/cloud-platform"), 3600);
 
         var rebound = (ImpersonatedCredentials) CredentialService.withTransport(original, factory, runContext.logger());
@@ -578,11 +580,6 @@ class GcpProxyTest {
         var result = CredentialService.withTransport(credentials, NetHttpTransport::new, runContext.logger());
 
         assertThat(result == credentials, is(true));
-        var deadline = System.currentTimeMillis() + 5_000;
-        while (System.currentTimeMillis() < deadline && logs.stream().noneMatch(entry -> entry.getMessage().contains("not applied"))) {
-            Thread.sleep(50);
-        }
-        Thread.sleep(300);
-        assertThat(logs.stream().filter(entry -> entry.getLevel() == Level.WARN && entry.getMessage().contains("not applied")).count(), is(1L));
+        assertThat(warnings(1), hasSize(1));
     }
 }
