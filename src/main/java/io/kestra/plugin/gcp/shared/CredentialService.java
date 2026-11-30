@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.google.auth.http.HttpTransportFactory;
@@ -68,23 +69,44 @@ public final class CredentialService {
      */
     public static GcpConnection connection(RunContext runContext, GcpInterface gcpInterface)
         throws IllegalVariableEvaluationException, IOException {
+        return connection(runContext, gcpInterface, GcpProxy::transportFactory);
+    }
+
+    // The factory builder is a seam so tests can keep a handle on the factory of a failing call.
+    static GcpConnection connection(
+        RunContext runContext,
+        GcpInterface gcpInterface,
+        BiFunction<RunContext, GcpProxy.Resolved, GcpProxy.ProxyTransportFactory> transportFactoryBuilder
+    ) throws IllegalVariableEvaluationException, IOException {
         List<String> scopes = runContext.render(gcpInterface.getScopes()).asList(String.class);
-        var proxy = GcpProxy.resolve(runContext, gcpInterface.getProxy());
-        var transportFactory = proxy.map(resolved -> GcpProxy.transportFactory(runContext, resolved)).orElse(null);
-        Optional<String> serviceAccount = renderNonBlank(runContext, gcpInterface.getServiceAccount());
-        var rWorkloadIdentityAudience = renderNonBlank(runContext, gcpInterface.getWorkloadIdentityAudience());
-        GoogleCredentials sourceCredentials;
-        if (gcpInterface.getWorkloadIdentityToken() != null || rWorkloadIdentityAudience.isPresent()) {
-            sourceCredentials = workloadIdentityCredentials(runContext, gcpInterface, serviceAccount, rWorkloadIdentityAudience, scopes, transportFactory);
-        } else {
-            if (gcpInterface.getServiceAccount() != null && serviceAccount.isEmpty()) {
-                runContext.logger().warn("serviceAccount rendered to an empty value, using Application Default Credentials");
+        var rProxy = GcpProxy.resolve(runContext, gcpInterface.getProxy());
+        var transportFactory = rProxy.map(resolved -> transportFactoryBuilder.apply(runContext, resolved)).orElse(null);
+        // The caller only gets the factory on success, so it must be closed here on any failure.
+        try {
+            Optional<String> serviceAccount = renderNonBlank(runContext, gcpInterface.getServiceAccount());
+            var rWorkloadIdentityAudience = renderNonBlank(runContext, gcpInterface.getWorkloadIdentityAudience());
+            GoogleCredentials sourceCredentials;
+            if (gcpInterface.getWorkloadIdentityToken() != null || rWorkloadIdentityAudience.isPresent()) {
+                sourceCredentials = workloadIdentityCredentials(runContext, gcpInterface, serviceAccount, rWorkloadIdentityAudience, scopes, transportFactory);
+            } else {
+                if (gcpInterface.getServiceAccount() != null && serviceAccount.isEmpty()) {
+                    runContext.logger().warn("serviceAccount rendered to an empty value, using Application Default Credentials");
+                }
+                sourceCredentials = sourceCredentials(runContext, serviceAccount, scopes, transportFactory);
             }
-            sourceCredentials = sourceCredentials(runContext, serviceAccount, scopes, transportFactory);
+            Property<String> projectId = resolveProjectId(gcpInterface, serviceAccount.isPresent(), sourceCredentials);
+            var credentials = impersonate(runContext, gcpInterface, sourceCredentials, scopes, transportFactory);
+            return new GcpConnection(credentials, projectId, transportFactory, rProxy.orElse(null));
+        } catch (IOException | IllegalVariableEvaluationException | RuntimeException e) {
+            if (transportFactory != null) {
+                try {
+                    transportFactory.close();
+                } catch (IOException closeException) {
+                    e.addSuppressed(closeException);
+                }
+            }
+            throw e;
         }
-        Property<String> projectId = resolveProjectId(gcpInterface, serviceAccount.isPresent(), sourceCredentials);
-        var credentials = impersonate(runContext, gcpInterface, sourceCredentials, scopes, transportFactory);
-        return new GcpConnection(credentials, projectId, transportFactory, proxy.orElse(null));
     }
 
     /**
@@ -242,14 +264,14 @@ public final class CredentialService {
             return sourceCredentials;
         }
 
-        var targetPrincipal = renderNonBlank(runContext, gcpInterface.getImpersonatedServiceAccount())
+        var rTargetPrincipal = renderNonBlank(runContext, gcpInterface.getImpersonatedServiceAccount())
             .orElseThrow(() -> new IllegalArgumentException("impersonatedServiceAccount rendered to an empty value"));
         var targetScopes = scopes.isEmpty() ? new ArrayList<String>() : scopes;
 
         if (transportFactory == null) {
-            return ImpersonatedCredentials.create(sourceCredentials, targetPrincipal, null, targetScopes, 3600);
+            return ImpersonatedCredentials.create(sourceCredentials, rTargetPrincipal, null, targetScopes, 3600);
         }
-        return ImpersonatedCredentials.create(sourceCredentials, targetPrincipal, null, targetScopes, 3600, transportFactory);
+        return ImpersonatedCredentials.create(sourceCredentials, rTargetPrincipal, null, targetScopes, 3600, transportFactory);
     }
 
     /**

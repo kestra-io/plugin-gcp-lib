@@ -30,6 +30,7 @@ import io.kestra.core.queues.QueueFactoryInterface;
 import io.kestra.core.queues.QueueInterface;
 import io.kestra.core.runners.RunContext;
 import io.kestra.core.runners.RunContextFactory;
+import io.kestra.core.utils.IdUtils;
 import io.kestra.core.utils.TestsUtils;
 
 import jakarta.inject.Inject;
@@ -157,7 +158,7 @@ class GcpProxyTest {
     private RunContext newRunContext() {
         logs.clear();
         TestsUtils.receive(logQueue, either -> logs.add(either.getLeft()));
-        var task = NoopTask.builder().id("proxy-test").type(NoopTask.class.getName()).build();
+        var task = NoopTask.builder().id("proxy-test-" + IdUtils.create()).type(NoopTask.class.getName()).build();
         return TestsUtils.mockRunContext(runContextFactory, task, Map.of());
     }
 
@@ -228,6 +229,23 @@ class GcpProxyTest {
         connection.credentials().refresh();
 
         assertThat(proxy.attempts().getFirst().status(), is(200));
+    }
+
+    @Test
+    void shouldCloseTransportFactoryWhenConnectionFails() throws Exception {
+        var proxy = start(TestProxy.http("qa", PASSWORD));
+        var runContext = newRunContext();
+        var gcpInterface = new TestInterface(Property.ofValue("not a json key"), null, null, null, config(proxy, "qa", PASSWORD));
+        var created = new ArrayList<GcpProxy.ProxyTransportFactory>();
+
+        assertThrows(IOException.class, () -> CredentialService.connection(runContext, gcpInterface, (rc, resolved) -> {
+            var factory = GcpProxy.transportFactory(rc, resolved);
+            created.add(factory);
+            return factory;
+        }));
+
+        assertThat(created, hasSize(1));
+        assertThat(created.getFirst().isClosed(), is(true));
     }
 
     @Test
