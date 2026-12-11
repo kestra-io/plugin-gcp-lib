@@ -50,8 +50,8 @@ import org.slf4j.event.Level;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
-import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
@@ -684,7 +684,20 @@ class GcpProxyTest {
     void shouldStillFailFastOnProxyAuthenticationFailureWithEmptyContent() throws Exception {
         var proxy = start(TestProxy.http("qa", PASSWORD));
 
-        assertThat(send(proxy, "wrong", "GET", "http://example.invalid/v1/items", new EmptyContent()).getStatusCode(), is(407));
+        var factory = GcpProxy.transportFactory(newRunContext(), new GcpProxy.Resolved(Proxy.Type.HTTP, proxy.host(), proxy.port(), "qa", "wrong"));
+        closeables.add(factory);
+        var requestFactory = factory.create().createRequestFactory();
+
+        var first = requestFactory.buildRequest("GET", new GenericUrl("http://example.invalid/v1/items"), new EmptyContent())
+            .setThrowExceptionOnExecuteError(false)
+            .execute();
+        assertThat(first.getStatusCode(), is(407));
+        assertThat(proxy.attempts(), hasSize(1));
+
+        var second = requestFactory.buildRequest("GET", new GenericUrl("http://example.invalid/v1/items"), new EmptyContent())
+            .setThrowExceptionOnExecuteError(false);
+        assertThat(assertThrows(IOException.class, second::execute).getMessage(), containsString(GcpProxy.REJECTED_MESSAGE));
+        assertThat(proxy.attempts(), hasSize(1));
     }
 
     @Test

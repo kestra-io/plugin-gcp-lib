@@ -14,6 +14,7 @@ import com.google.api.client.http.LowLevelHttpResponse;
 import com.google.api.client.http.apache.v2.ApacheHttpTransport;
 import com.google.api.client.util.StreamingContent;
 
+import org.apache.http.Header;
 import org.apache.http.HttpEntity;
 import org.apache.http.HttpResponse;
 import org.apache.http.client.HttpClient;
@@ -22,13 +23,7 @@ import org.apache.http.client.methods.HttpEntityEnclosingRequestBase;
 import org.apache.http.client.methods.HttpRequestBase;
 import org.apache.http.entity.AbstractHttpEntity;
 
-/**
- * Runs requests on the Apache client of the proxy transport, but tolerates the content that
- * {@link ApacheHttpTransport} refuses on GET, HEAD, DELETE, OPTIONS and TRACE: gax-httpjson attaches an
- * {@code EmptyContent} to every request without a body, so those calls fail with an
- * {@code IllegalStateException} upstream. Only a content known to be empty is dropped; any real body is
- * streamed as is.
- */
+/** Drops the EmptyContent gax-httpjson attaches to GET/HEAD/DELETE/OPTIONS/TRACE, which ApacheHttpTransport rejects. */
 final class BodySafeHttpTransport extends HttpTransport {
     private static final Set<String> BODILESS_METHODS = Set.of("GET", "HEAD", "DELETE", "OPTIONS", "TRACE");
 
@@ -161,11 +156,13 @@ final class BodySafeHttpTransport extends HttpTransport {
         private final HttpRequestBase request;
         private final HttpResponse response;
         private final HttpEntity entity;
+        private final Header[] allHeaders;
 
         Response(HttpRequestBase request, HttpResponse response) {
             this.request = request;
             this.response = response;
             this.entity = response.getEntity();
+            this.allHeaders = response.getAllHeaders();
         }
 
         @Override
@@ -207,17 +204,17 @@ final class BodySafeHttpTransport extends HttpTransport {
 
         @Override
         public int getHeaderCount() {
-            return response.getAllHeaders().length;
+            return allHeaders.length;
         }
 
         @Override
         public String getHeaderName(int index) {
-            return response.getAllHeaders()[index].getName();
+            return allHeaders[index].getName();
         }
 
         @Override
         public String getHeaderValue(int index) {
-            return response.getAllHeaders()[index].getValue();
+            return allHeaders[index].getValue();
         }
 
         @Override
