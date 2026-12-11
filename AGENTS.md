@@ -36,9 +36,12 @@ Single-module library. Source packages under `io.kestra.plugin.gcp`:
   `GcpInterface` (service account key, application default, workload identity federation, scopes,
   impersonation) and infers the effective project id via `resolveProjectId`.
 - `io.kestra.plugin.gcp.shared.GcpProxy` — resolves and validates the optional `proxy` property
-  (core `ProxyConfiguration`) and builds the proxied HTTP transport factory (Basic proxy auth, SOCKS
-  without credentials) used for the credential/token calls; `GcpGrpcProxy` builds the matching gRPC
-  `ProxyDetector`.
+  (core `ProxyConfiguration`, rejecting a `proxy.address` that contains `@` or `/`) and builds the
+  proxied HTTP transport factory (Basic proxy auth, SOCKS without credentials) used for the
+  credential/token calls. The transport is a package-private `BodySafeHttpTransport` that streams
+  request bodies and drops only the empty content gax-httpjson attaches to
+  GET/HEAD/DELETE/OPTIONS/TRACE (the upstream Apache transport throws on it). `GcpGrpcProxy` builds
+  the matching gRPC `ProxyDetector`.
 - `io.kestra.plugin.gcp.shared.AbstractTask` — base `Task` implementing `GcpInterface`, exposing
   `credentials(RunContext)` to concrete GCP tasks.
 

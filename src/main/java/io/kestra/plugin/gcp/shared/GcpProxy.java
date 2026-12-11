@@ -126,6 +126,12 @@ public final class GcpProxy {
             return Optional.empty();
         }
 
+        if (rAddress.get().contains("@") || rAddress.get().contains("/")) {
+            throw new IllegalArgumentException(
+                "proxy.address must be a bare host name or IP address: move any credentials to proxy.username and proxy.password, and remove the scheme or path."
+            );
+        }
+
         var rPort = proxy.getPort() == null ? Optional.<Integer>empty() : runContext.render(proxy.getPort()).as(Integer.class);
         var port = rPort.orElseThrow(() -> new IllegalArgumentException("A proxy port is required when a proxy address is set (proxy.port)."));
         if (port < 1 || port > 65535) {
@@ -189,7 +195,7 @@ public final class GcpProxy {
         }
 
         var client = new FailFastHttpClient(builder.build(), runContext.logger());
-        return new ProxyTransportFactory(new ApacheHttpTransport(client));
+        return new ProxyTransportFactory(new BodySafeHttpTransport(new ApacheHttpTransport(client)));
     }
 
     /**
@@ -259,9 +265,9 @@ public final class GcpProxy {
      * Transport factory returning one shared proxied transport. Close it with the credentials it serves.
      */
     public static final class ProxyTransportFactory implements HttpTransportFactory, AutoCloseable {
-        private final ApacheHttpTransport transport;
+        private final BodySafeHttpTransport transport;
 
-        private ProxyTransportFactory(ApacheHttpTransport transport) {
+        private ProxyTransportFactory(BodySafeHttpTransport transport) {
             this.transport = transport;
         }
 
