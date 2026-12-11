@@ -11,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -25,9 +27,13 @@ final class TestProxy implements AutoCloseable {
     record Attempt(String request, String authorization, int status) {
     }
 
+    record Received(String request, Map<String, String> headers, byte[] body) {
+    }
+
     private final ServerSocket serverSocket;
     private final ExecutorService executor = Executors.newCachedThreadPool();
     private final List<Attempt> attempts = new CopyOnWriteArrayList<>();
+    private final List<Received> received = new CopyOnWriteArrayList<>();
     private final List<String> socksTargets = new CopyOnWriteArrayList<>();
     private final String expectedAuthorization;
     private final String challenge;
@@ -63,6 +69,10 @@ final class TestProxy implements AutoCloseable {
 
     List<Attempt> attempts() {
         return attempts;
+    }
+
+    List<Received> received() {
+        return received;
     }
 
     List<String> socksTargets() {
@@ -122,16 +132,22 @@ final class TestProxy implements AutoCloseable {
         }
         String authorization = null;
         var contentLength = 0;
+        var chunked = false;
+        var headers = new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
         String line;
         while ((line = readLine(in)) != null && !line.isEmpty()) {
             var lower = line.toLowerCase();
+            headers.put(line.substring(0, line.indexOf(':')), line.substring(line.indexOf(':') + 1).strip());
+            if (lower.startsWith("transfer-encoding:") && lower.contains("chunked")) {
+                chunked = true;
+            }
             if (lower.startsWith("proxy-authorization:")) {
                 authorization = line.substring(line.indexOf(':') + 1).strip();
             } else if (lower.startsWith("content-length:")) {
                 contentLength = Integer.parseInt(line.substring(line.indexOf(':') + 1).strip());
             }
         }
-        in.readNBytes(contentLength);
+        var requestBody = chunked ? readChunked(in) : in.readNBytes(contentLength);
 
         var authorized = expectedAuthorization != null && expectedAuthorization.equals(authorization);
         var connect = requestLine.startsWith("CONNECT ");
@@ -150,6 +166,9 @@ final class TestProxy implements AutoCloseable {
             response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + tokenBody.length() + "\r\nConnection: close\r\n\r\n" + tokenBody;
         }
         attempts.add(new Attempt(requestLine, authorization, status));
+        if (authorized && !connect) {
+            received.add(new Received(requestLine, headers, requestBody));
+        }
         socket.getOutputStream().write(response.getBytes(StandardCharsets.UTF_8));
         socket.getOutputStream().flush();
     }
@@ -174,6 +193,21 @@ final class TestProxy implements AutoCloseable {
         socksTargets.add(target + ":" + port);
         out.write(new byte[]{5, 5, 0, 1, 0, 0, 0, 0, 0, 0});
         out.flush();
+    }
+
+    private static byte[] readChunked(InputStream in) throws IOException {
+        var body = new ByteArrayOutputStream();
+        while (true) {
+            var size = Integer.parseInt(readLine(in).strip(), 16);
+            if (size == 0) {
+                while (!readLine(in).isEmpty()) {
+                    // skip trailers
+                }
+                return body.toByteArray();
+            }
+            body.write(in.readNBytes(size));
+            readLine(in);
+        }
     }
 
     private static String readLine(InputStream in) throws IOException {
