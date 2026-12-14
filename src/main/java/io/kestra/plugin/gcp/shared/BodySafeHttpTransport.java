@@ -11,31 +11,30 @@ import java.util.Set;
 import com.google.api.client.http.HttpTransport;
 import com.google.api.client.http.LowLevelHttpRequest;
 import com.google.api.client.http.LowLevelHttpResponse;
-import com.google.api.client.http.apache.v2.ApacheHttpTransport;
 import com.google.api.client.util.StreamingContent;
 
 import org.apache.http.Header;
 import org.apache.http.HttpEntity;
 import org.apache.http.HttpResponse;
-import org.apache.http.client.HttpClient;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.HttpEntityEnclosingRequestBase;
 import org.apache.http.client.methods.HttpRequestBase;
 import org.apache.http.entity.AbstractHttpEntity;
+import org.apache.http.impl.client.CloseableHttpClient;
 
 /** Drops the EmptyContent gax-httpjson attaches to GET/HEAD/DELETE/OPTIONS/TRACE, which ApacheHttpTransport rejects. */
 final class BodySafeHttpTransport extends HttpTransport {
     private static final Set<String> BODILESS_METHODS = Set.of("GET", "HEAD", "DELETE", "OPTIONS", "TRACE");
 
-    private final ApacheHttpTransport delegate;
+    private final CloseableHttpClient client;
 
-    BodySafeHttpTransport(ApacheHttpTransport delegate) {
-        this.delegate = delegate;
+    BodySafeHttpTransport(CloseableHttpClient client) {
+        this.client = client;
     }
 
     @Override
     protected LowLevelHttpRequest buildRequest(String method, String url) {
-        return new Request(delegate.getHttpClient(), method, URI.create(url));
+        return new Request(client, method, URI.create(url));
     }
 
     @Override
@@ -45,18 +44,18 @@ final class BodySafeHttpTransport extends HttpTransport {
 
     @Override
     public void shutdown() throws IOException {
-        delegate.shutdown();
+        client.close();
     }
 
     private static final class Request extends LowLevelHttpRequest {
-        private final HttpClient client;
+        private final CloseableHttpClient client;
         private final String method;
         private final URI uri;
         private final List<String[]> headers = new ArrayList<>();
         private int connectTimeout = -1;
         private int readTimeout = -1;
 
-        Request(HttpClient client, String method, URI uri) {
+        Request(CloseableHttpClient client, String method, URI uri) {
             this.client = client;
             this.method = method;
             this.uri = uri;
@@ -114,7 +113,6 @@ final class BodySafeHttpTransport extends HttpTransport {
         }
     }
 
-    // Not repeatable: a body is streamed once, so a challenged request cannot be replayed.
     private static final class StreamingEntity extends AbstractHttpEntity {
         private final long contentLength;
         private final StreamingContent content;

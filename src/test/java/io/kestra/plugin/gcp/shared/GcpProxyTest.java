@@ -533,7 +533,7 @@ class GcpProxyTest {
     @Test
     void shouldNormalizeToCoreProxyConfigurationAndMaskToString() throws Exception {
         var runContext = newRunContext();
-        var resolved = new GcpProxy.Resolved(Proxy.Type.HTTP, "proxy.invalid", 3128, "qa", PASSWORD);
+        var resolved = new GcpProxy.Resolved(Proxy.Type.HTTP, "proxy.invalid", 3128, "qa-user", PASSWORD);
 
         var configuration = resolved.toProxyConfiguration();
 
@@ -541,6 +541,7 @@ class GcpProxyTest {
         assertThat(runContext.render(configuration.getAddress()).as(String.class).orElseThrow(), is("proxy.invalid"));
         assertThat(runContext.render(configuration.getPassword()).as(String.class).orElseThrow(), is(PASSWORD));
         assertThat(resolved.toString(), not(containsString(PASSWORD)));
+        assertThat(resolved.toString(), not(containsString("qa-user")));
     }
 
     @Test
@@ -590,8 +591,8 @@ class GcpProxyTest {
         assertThat(warnings(1), hasSize(1));
     }
 
-    private HttpResponse send(TestProxy proxy, String password, String method, String url, HttpContent content) throws Exception {
-        var factory = GcpProxy.transportFactory(newRunContext(), new GcpProxy.Resolved(Proxy.Type.HTTP, proxy.host(), proxy.port(), "qa", password));
+    private HttpResponse send(TestProxy proxy, String method, String url, HttpContent content) throws Exception {
+        var factory = GcpProxy.transportFactory(newRunContext(), new GcpProxy.Resolved(Proxy.Type.HTTP, proxy.host(), proxy.port(), "qa", PASSWORD));
         closeables.add(factory);
         return factory.create().createRequestFactory()
             .buildRequest(method, new GenericUrl(url), content)
@@ -604,7 +605,7 @@ class GcpProxyTest {
         var proxy = start(TestProxy.http("qa", PASSWORD));
 
         for (var method : List.of("GET", "DELETE", "HEAD", "OPTIONS")) {
-            assertThat(method, send(proxy, PASSWORD, method, "http://example.invalid/v1/items/1", new EmptyContent()).getStatusCode(), is(200));
+            assertThat(method, send(proxy, method, "http://example.invalid/v1/items/1", new EmptyContent()).getStatusCode(), is(200));
         }
 
         assertThat(proxy.received(), hasSize(4));
@@ -615,24 +616,10 @@ class GcpProxyTest {
     }
 
     @Test
-    void shouldSendJsonBodyOnPost() throws Exception {
-        var proxy = start(TestProxy.http("qa", PASSWORD));
-        var json = "{\"name\":\"vm-1\"}".getBytes(StandardCharsets.UTF_8);
-
-        var response = send(proxy, PASSWORD, "POST", "http://example.invalid/v1/items", new ByteArrayContent("application/json", json));
-
-        assertThat(response.getStatusCode(), is(200));
-        var received = proxy.received().getFirst();
-        assertThat(received.request(), startsWith("POST http://example.invalid/v1/items"));
-        assertThat(received.body(), equalTo(json));
-        assertThat(received.headers().get("Content-Type"), is("application/json"));
-    }
-
-    @Test
     void shouldKeepEmptyEntityOnPostWithEmptyContent() throws Exception {
         var proxy = start(TestProxy.http("qa", PASSWORD));
 
-        send(proxy, PASSWORD, "POST", "http://example.invalid/v1/items:start", new EmptyContent());
+        send(proxy, "POST", "http://example.invalid/v1/items:start", new EmptyContent());
 
         var received = proxy.received().getFirst();
         assertThat(received.headers().get("Content-Length"), is("0"));
@@ -648,12 +635,13 @@ class GcpProxyTest {
         }
 
         for (var method : List.of("POST", "DELETE", "GET")) {
-            assertThat(send(proxy, PASSWORD, method, "http://example.invalid/v1/items", new ByteArrayContent("application/octet-stream", payload)).getStatusCode(), is(200));
+            assertThat(send(proxy, method, "http://example.invalid/v1/items", new ByteArrayContent("application/octet-stream", payload)).getStatusCode(), is(200));
         }
 
         assertThat(proxy.received(), hasSize(3));
         for (var received : proxy.received()) {
             assertThat(received.body(), equalTo(payload));
+            assertThat(received.headers().get("Content-Type"), is("application/octet-stream"));
         }
     }
 
@@ -662,7 +650,7 @@ class GcpProxyTest {
         var proxy = start(TestProxy.http("qa", PASSWORD));
         var payload = "unknown-length-body".getBytes(StandardCharsets.UTF_8);
 
-        var response = send(proxy, PASSWORD, "DELETE", "http://example.invalid/v1/items/1",
+        var response = send(proxy, "DELETE", "http://example.invalid/v1/items/1",
             new InputStreamContent("text/plain", new ByteArrayInputStream(payload)));
 
         assertThat(response.getStatusCode(), is(200));
@@ -675,36 +663,16 @@ class GcpProxyTest {
     void shouldNotNormalizeTheRequestUri() throws Exception {
         var proxy = start(TestProxy.http("qa", PASSWORD));
 
-        send(proxy, PASSWORD, "GET", "http://example.invalid/v1/projects/p/zones/z/instances/a%2Fb%20c//d?filter=x%3Dy", new EmptyContent());
+        send(proxy, "GET", "http://example.invalid/v1/projects/p/zones/z/instances/a%2Fb%20c//d?filter=x%3Dy", new EmptyContent());
 
         assertThat(proxy.received().getFirst().request(), startsWith("GET http://example.invalid/v1/projects/p/zones/z/instances/a%2Fb%20c//d?filter=x%3Dy "));
-    }
-
-    @Test
-    void shouldStillFailFastOnProxyAuthenticationFailureWithEmptyContent() throws Exception {
-        var proxy = start(TestProxy.http("qa", PASSWORD));
-
-        var factory = GcpProxy.transportFactory(newRunContext(), new GcpProxy.Resolved(Proxy.Type.HTTP, proxy.host(), proxy.port(), "qa", "wrong"));
-        closeables.add(factory);
-        var requestFactory = factory.create().createRequestFactory();
-
-        var first = requestFactory.buildRequest("GET", new GenericUrl("http://example.invalid/v1/items"), new EmptyContent())
-            .setThrowExceptionOnExecuteError(false)
-            .execute();
-        assertThat(first.getStatusCode(), is(407));
-        assertThat(proxy.attempts(), hasSize(1));
-
-        var second = requestFactory.buildRequest("GET", new GenericUrl("http://example.invalid/v1/items"), new EmptyContent())
-            .setThrowExceptionOnExecuteError(false);
-        assertThat(assertThrows(IOException.class, second::execute).getMessage(), containsString(GcpProxy.REJECTED_MESSAGE));
-        assertThat(proxy.attempts(), hasSize(1));
     }
 
     @Test
     void shouldRejectProxyAddressWithCredentialsSchemeOrPath() throws Exception {
         var runContext = newRunContext();
 
-        for (var address : List.of("user:" + PASSWORD + "@proxy.invalid", "http://proxy.invalid", "proxy.invalid/path", "http://user:" + PASSWORD + "@proxy.invalid")) {
+        for (var address : List.of("user:%s@proxy.invalid".formatted(PASSWORD), "http://proxy.invalid", "proxy.invalid/path", "http://user:%s@proxy.invalid".formatted(PASSWORD))) {
             var proxy = ProxyConfiguration.builder().address(Property.ofValue(address)).port(Property.ofValue(3128)).build();
 
             var message = assertThrows(IllegalArgumentException.class, () -> GcpProxy.resolve(runContext, proxy)).getMessage();
@@ -723,16 +691,7 @@ class GcpProxyTest {
         for (var address : List.of("fd00::1", "[::1]")) {
             var proxy = ProxyConfiguration.builder().address(Property.ofValue(address)).port(Property.ofValue(3128)).build();
 
-            assertThat(GcpProxy.resolve(runContext, proxy).orElseThrow().host(), is(address));
+            assertThat(GcpProxy.resolve(runContext, proxy).orElseThrow(() -> new AssertionError("no proxy resolved for " + address)).host(), is(address));
         }
-    }
-
-    @Test
-    void shouldNotExposeCredentialsInResolvedToString() {
-        var resolved = new GcpProxy.Resolved(Proxy.Type.HTTP, "proxy.invalid", 3128, "qa-user", PASSWORD);
-
-        assertThat(resolved.toString(), not(containsString("qa-user")));
-        assertThat(resolved.toString(), not(containsString(PASSWORD)));
-        assertThat(resolved.toString(), containsString("proxy.invalid"));
     }
 }

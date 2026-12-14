@@ -130,23 +130,14 @@ final class TestProxy implements AutoCloseable {
         if (requestLine == null || requestLine.isEmpty()) {
             return;
         }
-        String authorization = null;
-        var contentLength = 0;
-        var chunked = false;
         var headers = new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
         String line;
         while ((line = readLine(in)) != null && !line.isEmpty()) {
-            var lower = line.toLowerCase();
             headers.put(line.substring(0, line.indexOf(':')), line.substring(line.indexOf(':') + 1).strip());
-            if (lower.startsWith("transfer-encoding:") && lower.contains("chunked")) {
-                chunked = true;
-            }
-            if (lower.startsWith("proxy-authorization:")) {
-                authorization = line.substring(line.indexOf(':') + 1).strip();
-            } else if (lower.startsWith("content-length:")) {
-                contentLength = Integer.parseInt(line.substring(line.indexOf(':') + 1).strip());
-            }
         }
+        var authorization = headers.get("Proxy-Authorization");
+        var contentLength = headers.containsKey("Content-Length") ? Integer.parseInt(headers.get("Content-Length")) : 0;
+        var chunked = headers.getOrDefault("Transfer-Encoding", "").toLowerCase().contains("chunked");
         var requestBody = chunked ? readChunked(in) : in.readNBytes(contentLength);
 
         var authorized = expectedAuthorization != null && expectedAuthorization.equals(authorization);

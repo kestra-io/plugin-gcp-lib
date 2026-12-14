@@ -12,7 +12,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
-import com.google.api.client.http.apache.v2.ApacheHttpTransport;
 import com.google.api.client.http.HttpTransport;
 import com.google.auth.http.HttpTransportFactory;
 
@@ -195,7 +194,7 @@ public final class GcpProxy {
         }
 
         var client = new FailFastHttpClient(builder.build(), runContext.logger());
-        return new ProxyTransportFactory(new BodySafeHttpTransport(new ApacheHttpTransport(client)));
+        return new ProxyTransportFactory(new BodySafeHttpTransport(client));
     }
 
     /**
